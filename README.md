@@ -101,7 +101,7 @@ Crie o `.env` da raiz com o endereço da API:
 
 ```
 # API no Render:
-EXPO_PUBLIC_API_URL=https://acolher-api.onrender.com
+EXPO_PUBLIC_API_URL=https://abp-mobile.onrender.com
 # ou API no seu PC (IPv4 do comando ipconfig + :3000):
 EXPO_PUBLIC_API_URL=http://192.168.0.101:3000
 ```
@@ -141,7 +141,7 @@ O teste precisa de `TEST_DATABASE_URL` no `backend/.env` (veja `backend/.env.exa
    - `DATABASE_URL`: a connection string do Neon
    - `JWT_SECRET`: o mesmo valor do seu `backend/.env` (`npm run gerar-segredo` mostra de novo)
 5. Em **Advanced → Health Check Path**, coloque `/health`.
-6. Crie o serviço. A URL pública fica no topo da página (ex.: `https://acolher-api.onrender.com`).
+6. Crie o serviço. A URL pública fica no topo da página (ex.: `https://abp-mobile.onrender.com`).
 7. Coloque essa URL no `.env` da raiz do app e reinicie com `npx expo start -c`.
 
 > O plano gratuito do Render "dorme" após ~15 min sem uso e a primeira requisição pode levar ~50 s. Antes de apresentar, abra `/health` no navegador para acordar a API.
