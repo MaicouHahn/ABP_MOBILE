@@ -25,16 +25,20 @@ import type {
   Registro,
 } from "./tipos";
 import {
+  definirToken,
+  fazerLogin,
   listarRegistros,
+  quandoSessaoExpirar,
   salvarRegistro,
 } from "../services/registrosApi";
 
-// Os registros são carregados e salvos pela API com SQLite.
+// Login e registros passam pela API, que usa PostgreSQL na nuvem (Neon).
 // Acolhidos, estoque e doações ainda usam os exemplos em memória.
 
 interface Dados {
   educadora: string | null;
-  entrar: (usuario: string) => void;
+  /** Confere usuário e senha na API. Lança erro com a mensagem se não der certo. */
+  entrar: (usuario: string, senha: string) => Promise<void>;
   sair: () => void;
 
   acolhidos: Acolhido[];
@@ -62,16 +66,6 @@ let sequencia = 100;
 
 const novoId = (prefixo: string) => `${prefixo}${++sequencia}`;
 
-/** "carla.souza" → "Carla" */
-function nomeDaEducadora(usuario: string) {
-  const primeiro = usuario.trim().split(/[.\s_@-]/)[0] ?? usuario;
-
-  return (
-    primeiro.charAt(0).toUpperCase() +
-    primeiro.slice(1).toLowerCase()
-  );
-}
-
 export function DadosProvider({
   children,
 }: {
@@ -82,7 +76,7 @@ export function DadosProvider({
   const [registros, setRegistros] = useState<Registro[]>([]);
   const [estoque, setEstoque] = useState(estoqueInicial);
   const [doacoes, setDoacoes] = useState(doacoesIniciais);
-  const [carregando, setCarregando] = useState(true);
+  const [carregando, setCarregando] = useState(false);
   const [erroCarga, setErroCarga] = useState(false);
 
   const carregarRegistros = useCallback(async () => {
@@ -100,21 +94,36 @@ export function DadosProvider({
     }
   }, []);
 
+  const sair = useCallback(() => {
+    definirToken(null);
+    setEducadora(null);
+    setRegistros([]);
+    setErroCarga(false);
+  }, []);
+
+  // Se o token vencer (12 h) ou for recusado, volta para a tela de login.
   useEffect(() => {
-    void carregarRegistros();
-  }, [carregarRegistros]);
+    quandoSessaoExpirar(sair);
+    return () => quandoSessaoExpirar(null);
+  }, [sair]);
+
+  // Os registros só são buscados depois do login.
+  useEffect(() => {
+    if (educadora) void carregarRegistros();
+  }, [educadora, carregarRegistros]);
 
   const valor = useMemo<Dados>(
     () => ({
       educadora,
 
-      entrar: (usuario) => {
-        setEducadora(nomeDaEducadora(usuario));
+      entrar: async (usuario, senha) => {
+        const sessao = await fazerLogin(usuario.trim(), senha);
+        definirToken(sessao.token);
+        setCarregando(true); // já entra mostrando "Carregando registros…"
+        setEducadora(sessao.usuario.nome);
       },
 
-      sair: () => {
-        setEducadora(null);
-      },
+      sair,
 
       acolhidos,
 
@@ -125,10 +134,8 @@ export function DadosProvider({
       registros,
 
       adicionarRegistro: async (r) => {
-        const salvo = await salvarRegistro({
-          ...r,
-          autora: educadora ?? "Equipe",
-        });
+        // A autora é definida pela API a partir do login.
+        const salvo = await salvarRegistro(r);
 
         setRegistros((atual) => [salvo, ...atual]);
       },
@@ -187,10 +194,10 @@ export function DadosProvider({
         return recibo;
       },
     }),
-    [educadora, acolhidos, registros, estoque, doacoes]
+    [educadora, sair, acolhidos, registros, estoque, doacoes]
   );
 
-  if (carregando || erroCarga) {
+  if (educadora && (carregando || erroCarga)) {
     return (
       <View
         style={{
@@ -205,6 +212,9 @@ export function DadosProvider({
           <>
             <ActivityIndicator size="large" />
             <Text>Carregando registros…</Text>
+            <Text style={{ textAlign: "center", fontSize: 13, opacity: 0.7 }}>
+              Na primeira abertura o servidor pode levar até 1 minuto para acordar.
+            </Text>
           </>
         ) : (
           <>
@@ -219,6 +229,14 @@ export function DadosProvider({
               style={{ padding: 16 }}
             >
               <Text>Tentar novamente</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={sair}
+              style={{ padding: 8 }}
+            >
+              <Text>Sair</Text>
             </Pressable>
           </>
         )}

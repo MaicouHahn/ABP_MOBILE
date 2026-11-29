@@ -16,7 +16,8 @@ ios/
 .env.*
 !.env.example
 
-# banco local do backend (cada computador cria o seu)
+# dependências e banco antigo (SQLite) do backend
+backend/node_modules/
 backend/dados/
 
 # logs e sistema

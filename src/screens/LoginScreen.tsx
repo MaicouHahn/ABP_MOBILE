@@ -20,22 +20,32 @@ import { useDados } from "../data/DadosContext";
 
 /**
  * Tela de login do Acolher.
- * Nesta versão a validação é apenas local (campos preenchidos) e qualquer
- * usuário entra. A autenticação com a API (usuário, senha e token) vem depois.
+ * Usuário e senha são conferidos pela API no banco de dados. Só entra quem foi
+ * cadastrado pela coordenação (npm run criar-usuario, na pasta backend).
  */
 export function LoginScreen() {
   const { entrar } = useDados();
   const [usuario, setUsuario] = useState("");
   const [senha, setSenha] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [entrando, setEntrando] = useState(false);
 
-  function handleEntrar() {
+  async function handleEntrar() {
+    if (entrando) return;
     if (!usuario.trim() || !senha) {
       setErro("Preencha usuário e senha.");
       return;
     }
     setErro(null);
-    entrar(usuario);
+    setEntrando(true);
+    try {
+      await entrar(usuario, senha);
+      // Deu certo: a navegação troca para as abas sozinha.
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível entrar.");
+      setSenha("");
+      setEntrando(false);
+    }
   }
 
   function esqueciSenha() {
@@ -80,7 +90,7 @@ export function LoginScreen() {
               onChangeText={setSenha}
               placeholder="••••••••"
               returnKeyType="done"
-              onSubmitEditing={handleEntrar}
+              onSubmitEditing={() => void handleEntrar()}
             />
 
             {erro && (
@@ -94,7 +104,12 @@ export function LoginScreen() {
               <Text style={styles.link}>Esqueci minha senha</Text>
             </Pressable>
 
-            <Button title="Entrar" onPress={handleEntrar} />
+            <Button title="Entrar" onPress={() => void handleEntrar()} loading={entrando} />
+            {entrando && (
+              <Text style={styles.aguarde}>
+                Conferindo seu acesso… Na primeira vez do dia pode levar até 1 minuto.
+              </Text>
+            )}
 
             <View style={styles.rodape}>
               <Feather name="lock" size={13} color={colors.muted} />
@@ -138,4 +153,5 @@ const styles = StyleSheet.create({
   link: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
   rodape: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   rodapeTexto: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
+  aguarde: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted, textAlign: "center" },
 });

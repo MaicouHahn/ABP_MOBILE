@@ -4,90 +4,154 @@ App mobile para a **Nossa Casa** (Criciúma/SC), casa de acolhimento institucion
 
 > ABP de **Desenvolvimento Mobile** · Engenharia de Software, 5ª fase · SATC 2026.2
 
+## Arquitetura
+
+```
+App (Expo / React Native)  ──HTTPS──►  API Node.js (Render)  ──►  PostgreSQL (Neon)
+```
+
+| Parte | Pasta | Tecnologia | Onde roda |
+|---|---|---|---|
+| App mobile | raiz | Expo, React Native, TypeScript | Celular (Expo Go) ou emulador |
+| API | `backend/` | Node.js (`node:http`) + `pg` | Nuvem: Render (ou no PC, para desenvolver) |
+| Banco de dados | — | PostgreSQL | Nuvem: Neon |
+
 ## Estado atual
 
-Esta é a **estrutura base** do projeto. Ela tem só a **tela de login**, que valida os campos localmente. Não há backend nem banco de dados nesta versão. A autenticação com a API entra nas próximas sprints.
+- Telas: login, início, acolhidos, prontuário, registro rápido, diário do plantão, estoque e doações.
+- **Login de verdade:** só entra quem está cadastrado no banco. As senhas são guardadas com hash (scrypt) e a API devolve um token (JWT, válido por 12 h). Depois de 5 senhas erradas, o usuário fica bloqueado por 15 minutos.
+- **Registros do plantão** são salvos no PostgreSQL pela API. A autora do registro vem do login, não do app.
+- Acolhidos, estoque e doações ainda usam dados de exemplo em memória.
+
+### Rotas da API
+
+| Método | Rota | Login? | O que faz |
+|---|---|---|---|
+| GET | `/health` | não | Confere se a API e o banco estão no ar |
+| POST | `/login` | não | Recebe `{ usuario, senha }` e devolve `{ token, usuario }` |
+| GET | `/registros` | sim | Lista os registros do plantão |
+| POST | `/registros` | sim | Cria um registro |
+
+Rotas com login exigem o cabeçalho `Authorization: Bearer <token>`.
 
 Protótipo completo (Figma): https://www.figma.com/design/cE8d6YVtWiO9QyuOXTC2aR
 
-
-
 ## Pré-requisitos
 
-- **Node.js 20 ou mais recente** (https://nodejs.org). Para conferir, rode `node -v`.
+- **Node.js 22.12 ou mais recente** (recomendado: 24). Confira com `node -v`.
 - **Git**.
-- No celular, o app **Expo Go** (Play Store ou App Store). Outra opção é um emulador Android ou o simulador do iOS.
+- Um banco PostgreSQL. Usamos o **Neon** (https://neon.tech), plano gratuito.
+- No celular, o app **Expo Go**. Outra opção é um emulador Android ou o simulador do iOS.
 
 ## Como rodar
 
-### 1. Baixar o projeto
+São dois terminais: um para a API e outro para o app. Se a API já estiver publicada no Render, pule a parte 1.
+
+### 1. API (terminal 1)
 
 ```bash
-git clone https://github.com/MaicouHahn/ABP_MOBILE.git
-cd acolher
-```
-
-### 2. Instalar as dependências
-
-```bash
+cd backend
 npm install
 ```
 
-Esse comando baixa só o que a tela de login usa:
+Crie o arquivo `backend/.env` com a connection string do Neon (painel do Neon → **Connect**):
 
-| Pacote | Para que serve na tela de login |
-|---|---|
-| `expo`, `react`, `react-native` | Base do app React Native com Expo |
-| `expo-status-bar` | Deixa a barra de status clara sobre o fundo verde |
-| `react-native-safe-area-context` | Respeita o notch e a barra de status do aparelho |
-| `@expo/vector-icons` | Ícones de usuário, cadeado, olho e alerta |
-| `expo-font` e `@expo-google-fonts/nunito` | Fonte Nunito, a mesma do protótipo |
-| `typescript`, `@types/react` (dev) | Tipagem TypeScript |
+```
+DATABASE_URL=postgresql://usuario:senha@ep-xxxx.us-east-1.aws.neon.tech/neondb?sslmode=require
+```
 
-Em seguida, rode este comando:
+No PowerShell, dá para criar assim (troque pela sua string):
+
+```powershell
+Set-Content -Path .env -Value "DATABASE_URL=postgresql://..."
+```
+
+> O `.env` tem a senha do banco. Ele está no `.gitignore` e **nunca** deve ir para o GitHub.
+
+Gere o segredo dos tokens de login (grava `JWT_SECRET` no `.env`):
 
 ```bash
+npm run gerar-segredo
+```
+
+Cadastre as educadoras (o comando pergunta usuário, nome e senha; rodar de novo com o mesmo usuário troca a senha):
+
+```bash
+npm run criar-usuario
+```
+
+> Como o banco é o mesmo do Neon, os usuários cadastrados aqui já valem para a API publicada no Render.
+
+Inicie a API:
+
+```bash
+npm start
+```
+
+Deve aparecer `API Acolher na porta 3000 (PostgreSQL conectado)`. As tabelas são criadas sozinhas na primeira vez. Teste em http://localhost:3000/health.
+
+### 2. App (terminal 2, na raiz do projeto)
+
+```bash
+npm install
 npx expo install --fix
 ```
 
-Ele ajusta as versões dos pacotes para a versão do Expo instalada. Isso é necessário porque o Expo Go do celular só abre projetos feitos na versão mais recente do SDK. Se o Expo Go reclamar da versão, atualize o SDK e rode o ajuste de novo:
+Crie o `.env` da raiz com o endereço da API:
 
-```bash
-npx expo install expo@latest
-npx expo install --fix
+```
+# API no Render:
+EXPO_PUBLIC_API_URL=https://acolher-api.onrender.com
+# ou API no seu PC (IPv4 do comando ipconfig + :3000):
+EXPO_PUBLIC_API_URL=http://192.168.0.101:3000
 ```
 
-### 3. Iniciar
+Use só uma das duas linhas. No emulador Android com a API local, não precisa de `.env` (o app usa `10.0.2.2:3000`).
 
 ```bash
-npx expo start
+npx expo start -c
 ```
 
-- **Celular:** abra o Expo Go e leia o QR code que aparece no terminal. No Android, a leitura é feita pelo próprio Expo Go; no iPhone, pela câmera. O celular e o computador precisam estar na mesma rede Wi-Fi. Se a rede bloquear a conexão, use `npx expo start --tunnel`.
-- **Emulador:** com o emulador aberto, pressione `a` (Android) ou `i` (iOS) no terminal.
+- **Celular:** leia o QR code com o Expo Go. Com a API local, celular e PC precisam estar na mesma rede.
+- **Emulador:** pressione `a` (Android) ou `i` (iOS).
 
-Para conferir a tipagem:
+Para conferir a tipagem: `npm run typecheck`.
+
+### Testes da API
 
 ```bash
-npm run typecheck
+cd backend
+npm test
 ```
 
-### Criando do zero (referência)
+O teste precisa de `TEST_DATABASE_URL` no `backend/.env` (veja `backend/.env.example`). Ele cria um schema temporário, testa e apaga, sem mexer nas tabelas reais. Sem essa variável, o teste é pulado.
 
-O projeto foi criado a partir do template em branco com TypeScript. Depois, foram instaladas só as dependências da tela:
+## Publicar a API no Render
 
-```bash
-npx create-expo-app@latest acolher --template blank-typescript
-cd acolher
-npx expo install expo-font @expo-google-fonts/nunito react-native-safe-area-context @expo/vector-icons
-```
+1. Crie uma conta em https://render.com (entre com o GitHub).
+2. **New → Web Service** e escolha este repositório.
+3. Preencha:
+   - **Root Directory:** `backend`
+   - **Runtime:** Node
+   - **Build Command:** `npm install`
+   - **Start Command:** `npm start`
+   - **Region:** Virginia (US East), a mesma região do banco no Neon
+   - **Instance Type:** Free
+4. Em **Environment Variables**, adicione:
+   - `DATABASE_URL`: a connection string do Neon
+   - `JWT_SECRET`: o mesmo valor do seu `backend/.env` (`npm run gerar-segredo` mostra de novo)
+5. Em **Advanced → Health Check Path**, coloque `/health`.
+6. Crie o serviço. A URL pública fica no topo da página (ex.: `https://acolher-api.onrender.com`).
+7. Coloque essa URL no `.env` da raiz do app e reinicie com `npx expo start -c`.
+
+> O plano gratuito do Render "dorme" após ~15 min sem uso e a primeira requisição pode levar ~50 s. Antes de apresentar, abra `/health` no navegador para acordar a API.
 
 ## Próximos passos
 
-- [ ] API de autenticação (usuário, senha e token JWT)
-- [ ] Navegação por abas: Início, Acolhidos, Plantão, Estoque e Doações
-- [ ] CRUD de acolhidos
-- [ ] Registro rápido e diário do plantão
+- [x] API de autenticação (usuário, senha com hash e token JWT) e proteção das rotas
+- [ ] Tela/rota para a coordenação cadastrar usuários pelo app
+- [ ] Tabelas e rotas de acolhidos, estoque e doações
+- [ ] Editar e excluir registros
 
 ## Fluxo de trabalho
 
