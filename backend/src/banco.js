@@ -42,6 +42,17 @@ export async function salvarUsuario(banco, { id, usuario, nome, senhaHash }) {
   return rows[0].criado;
 }
 
+/** Cadastra um usuário novo. Devolve false se o nome de usuário já existe (não altera nada). */
+export async function criarUsuario(banco, { id, usuario, nome, senhaHash }) {
+  const { rowCount } = await banco.query(
+    `INSERT INTO usuarios (id, usuario, nome, senha_hash)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (usuario) DO NOTHING`,
+    [id, usuario, nome, senhaHash],
+  );
+  return rowCount === 1;
+}
+
 /**
  * Conecta ao PostgreSQL (Neon, Supabase ou um Postgres local) e prepara as tabelas.
  * @param {string} url connection string, ex.: postgresql://usuario:senha@host/banco?sslmode=require

@@ -14,6 +14,7 @@ export type AbasParamList = {
 
 export type RaizParamList = {
   Login: undefined;
+  Cadastro: undefined;
   Abas: NavigatorScreenParams<AbasParamList>;
   Prontuario: { acolhidoId: string };
   RegistroRapido: { acolhidoId?: string; tipo?: TipoRegistro } | undefined;
