@@ -1,8 +1,8 @@
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { abrirBanco } from "./banco.js";
+import { abrirBanco, criarUsuario, FORMATO_USUARIO } from "./banco.js";
 import { conferirSenha, criarLimitador, gerarHashSenha, gerarToken, lerToken } from "./auth.js";
 
 const tipos = ["troca", "banho", "mamadeira", "medicacao", "ronda", "ocorrencia"];
@@ -71,7 +71,7 @@ function usuarioLogado(req, segredo) {
  * @param {import("pg").Pool} banco conexão aberta com abrirBanco()
  * @param {{ segredo: string }} opcoes segredo usado para assinar os tokens (JWT_SECRET)
  */
-export function criarApi(banco, { segredo }) {
+export function criarApi(banco, { segredo, codigoCadastro = "" }) {
   if (!segredo || segredo.length < 32) {
     throw new Error("Defina JWT_SECRET com pelo menos 32 caracteres (rode: npm run gerar-segredo).");
   }
@@ -124,6 +124,46 @@ export function criarApi(banco, { segredo }) {
           token: gerarToken(encontrado, segredo),
           usuario: { usuario: encontrado.usuario, nome: encontrado.nome },
         });
+      }
+
+      if (req.method === "POST" && rota === "/cadastro") {
+        if (!codigoCadastro) {
+          return responder(res, 403, { erro: "O cadastro pelo app não está habilitado. Fale com a coordenação." });
+        }
+        let dados;
+        try {
+          dados = await lerCorpo(req);
+        } catch {
+          return responder(res, 400, { erro: "Envie um JSON válido." });
+        }
+        const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
+        const chave = `cadastro:${ip}`;
+        if (limitador.bloqueado(chave)) {
+          return responder(res, 429, { erro: "Muitas tentativas. Aguarde 15 minutos." });
+        }
+        const codigo = typeof dados.codigo === "string" ? dados.codigo : "";
+        const a = Buffer.from(createHash("sha256").update(codigo).digest());
+        const b = Buffer.from(createHash("sha256").update(codigoCadastro).digest());
+        if (!timingSafeEqual(a, b)) {
+          limitador.falhou(chave);
+          return responder(res, 403, { erro: "Código de cadastro incorreto." });
+        }
+        const usuario = typeof dados.usuario === "string" ? dados.usuario.trim().toLowerCase() : "";
+        const nome = typeof dados.nome === "string" ? dados.nome.trim() : "";
+        const senha = typeof dados.senha === "string" ? dados.senha : "";
+        if (!FORMATO_USUARIO.test(usuario)) {
+          return responder(res, 400, { erro: "Usuário: 3 a 40 caracteres, só letras minúsculas, números, ponto, _ ou -." });
+        }
+        if (!nome || nome.length > 100) return responder(res, 400, { erro: "Informe seu nome (até 100 caracteres)." });
+        if (senha.length < 6 || senha.length > 200) {
+          return responder(res, 400, { erro: "A senha precisa ter pelo menos 6 caracteres." });
+        }
+        const criado = await criarUsuario(banco, {
+          id: randomUUID(), usuario, nome, senhaHash: await gerarHashSenha(senha),
+        });
+        if (!criado) return responder(res, 409, { erro: "Esse usuário já existe. Escolha outro." });
+        limitador.acertou(chave);
+        return responder(res, 201, { usuario: { usuario, nome } });
       }
 
       // Daqui para baixo, só quem fez login.
@@ -179,7 +219,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       throw new Error("falta o JWT_SECRET no .env. Rode: npm run gerar-segredo");
     }
     const banco = await abrirBanco(process.env.DATABASE_URL);
-    const servidor = criarApi(banco, { segredo });
+    const servidor = criarApi(banco, { segredo, codigoCadastro: process.env.CODIGO_CADASTRO || "" });
     servidor.listen(porta, "0.0.0.0", () => console.log(`API Acolher na porta ${porta} (PostgreSQL conectado)`));
     servidor.on("error", (erro) => {
       console.error("Não foi possível iniciar a API:", erro.message);

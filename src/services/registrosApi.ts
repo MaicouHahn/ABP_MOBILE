@@ -83,6 +83,15 @@ export async function fazerLogin(usuario: string, senha: string): Promise<Sessao
   return requisitar("/login", { usuario, senha });
 }
 
+export async function cadastrarUsuario(dados: {
+  codigo: string;
+  usuario: string;
+  nome: string;
+  senha: string;
+}): Promise<void> {
+  await requisitar("/cadastro", dados);
+}
+
 export async function listarRegistros(): Promise<Registro[]> {
   const lista: RegistroJson[] = await requisitar("/registros");
   return lista.map(converterRegistro);

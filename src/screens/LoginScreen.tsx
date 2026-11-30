@@ -17,13 +17,14 @@ import { TextField } from "../components/TextField";
 import { Button } from "../components/Button";
 import { colors, fonts, radius } from "../theme";
 import { useDados } from "../data/DadosContext";
+import type { TelaRaizProps } from "../navigation/tipos";
 
 /**
  * Tela de login do Acolher.
  * Usuário e senha são conferidos pela API no banco de dados. Só entra quem foi
  * cadastrado pela coordenação (npm run criar-usuario, na pasta backend).
  */
-export function LoginScreen() {
+export function LoginScreen({ navigation }: TelaRaizProps<"Login">) {
   const { entrar } = useDados();
   const [usuario, setUsuario] = useState("");
   const [senha, setSenha] = useState("");
@@ -110,6 +111,10 @@ export function LoginScreen() {
                 Conferindo seu acesso… Na primeira vez do dia pode levar até 1 minuto.
               </Text>
             )}
+
+            <Pressable hitSlop={8} onPress={() => navigation.navigate("Cadastro")}>
+              <Text style={[styles.link, { textAlign: "center" }]}>Criar conta</Text>
+            </Pressable>
 
             <View style={styles.rodape}>
               <Feather name="lock" size={13} color={colors.muted} />

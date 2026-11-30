@@ -7,6 +7,7 @@ import { BarraAbas } from "./BarraAbas";
 import type { AbasParamList, RaizParamList } from "./tipos";
 
 import { LoginScreen } from "../screens/LoginScreen";
+import { CadastroScreen } from "../screens/CadastroScreen";
 import { InicioScreen } from "../screens/InicioScreen";
 import { AcolhidosScreen } from "../screens/AcolhidosScreen";
 import { ProntuarioScreen } from "../screens/ProntuarioScreen";
@@ -50,7 +51,10 @@ export function Rotas() {
             <Pilha.Screen name="NovaEntrada" component={NovaEntradaScreen} />
           </>
         ) : (
-          <Pilha.Screen name="Login" component={LoginScreen} />
+          <>
+            <Pilha.Screen name="Login" component={LoginScreen} />
+            <Pilha.Screen name="Cadastro" component={CadastroScreen} />
+          </>
         )}
       </Pilha.Navigator>
     </NavigationContainer>
