@@ -215,12 +215,6 @@ O teste precisa de `TEST_DATABASE_URL` no `backend/.env` (veja `backend/.env.exa
 - [ ] Telas da educadora no padrão novo do Figma (Medicações do dia, Ocorrência, Passagem de plantão, Notificações, Prontuário completo)
 - [ ] Exportar a auditoria e os relatórios em PDF
 
-## Fluxo de trabalho
-
-- A branch `main` é protegida. Cada tarefa é feita em `feature/<nome>` e entra por pull request.
-- Commits seguem o padrão *Conventional Commits* (`feat:`, `fix:`, `docs:`).
-- Backlog e sprints ficam no GitHub Projects.
-
 ## Equipe
 
 | Integrante                                         | Papel                |
