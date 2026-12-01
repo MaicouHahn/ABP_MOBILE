@@ -44,10 +44,10 @@ test("API valida registros, salva no PostgreSQL e recupera após reiniciar", {
 
     // ---- Login ----
     await salvarUsuario(atual.banco, {
-      id: randomUUID(), usuario: "yasmin", nome: "Yasmin Fontana", senhaHash: await gerarHashSenha("senha123"),
+      id: randomUUID(), usuario: "educadora", nome: "Educadora Teste", senhaHash: await gerarHashSenha("senha123"),
     });
     // A senha não fica salva como texto.
-    const { rows: [u] } = await atual.banco.query("SELECT senha_hash FROM usuarios WHERE usuario = 'yasmin'");
+    const { rows: [u] } = await atual.banco.query("SELECT senha_hash FROM usuarios WHERE usuario = 'educadora'");
     assert.ok(u.senha_hash.startsWith("scrypt$") && !u.senha_hash.includes("senha123"));
 
     // Sem login, os registros ficam bloqueados.
@@ -55,22 +55,27 @@ test("API valida registros, salva no PostgreSQL e recupera após reiniciar", {
     assert.equal((await listar("token-falso")).status, 401);
     assert.equal((await enviar({ tipo: "ronda", observacao: "x" }, "a.b.c")).status, 401);
     // Token assinado com outro segredo ou vencido também é recusado.
-    const usuarioFake = { id: randomUUID(), usuario: "yasmin", nome: "Yasmin Fontana" };
+    const usuarioFake = { id: randomUUID(), usuario: "educadora", nome: "Educadora Teste" };
     assert.equal((await listar(gerarToken(usuarioFake, "outro-segredo-qualquer-com-32-caracteres!"))).status, 401);
     assert.equal((await listar(gerarToken(usuarioFake, segredo, -10))).status, 401);
 
     // Usuário não cadastrado e senha errada: mesma mensagem.
     const naoCadastrado = await login({ usuario: "carine", senha: "123" });
     assert.equal(naoCadastrado.status, 401);
-    const senhaErrada = await login({ usuario: "yasmin", senha: "errada" });
+    const senhaErrada = await login({ usuario: "educadora", senha: "errada" });
     assert.equal(senhaErrada.status, 401);
     assert.deepEqual(await naoCadastrado.json(), await senhaErrada.json());
     assert.equal((await login({ usuario: "", senha: "" })).status, 400);
 
-    const certo = await login({ usuario: " Yasmin ", senha: "senha123" });
+    const certo = await login({ usuario: " Educadora ", senha: "senha123" });
     assert.equal(certo.status, 200);
     const sessao = await certo.json();
-    assert.deepEqual(sessao.usuario, { usuario: "yasmin", nome: "Yasmin Fontana" });
+    const { id: _id, ...semId } = sessao.usuario;
+    assert.match(_id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(semId, {
+      usuario: "educadora", nome: "Educadora Teste", perfil: "educadora", equipe: null, despensa: false, podeDespensa: false,
+    });
+    assert.equal(sessao.precisaTrocarSenha, false);
     token = sessao.token;
 
     assert.deepEqual(await (await listar()).json(), []);
@@ -93,11 +98,11 @@ test("API valida registros, salva no PostgreSQL e recupera após reiniciar", {
 
     // Apóstrofo e SQL como texto devem ser guardados, sem executar o conteúdo.
     // A autora enviada pelo app é ignorada: vale a do token.
-    const observacao = "Teste da Yas: d'água; DROP TABLE registros;";
+    const observacao = "Teste de registro: d'água; DROP TABLE registros;";
     const resposta = await enviar({ tipo: "banho", acolhidoId: "a1", autora: "Outra Pessoa", observacao, quando: "data injetada" });
     assert.equal(resposta.status, 201);
     const salvo = await resposta.json();
-    assert.equal(salvo.autora, "Yasmin Fontana");
+    assert.equal(salvo.autora, "Educadora Teste");
     assert.equal(salvo.observacao, observacao);
     assert.equal(salvo.acolhidoId, "a1");
     assert.ok(!Number.isNaN(new Date(salvo.quando).getTime()));
@@ -116,9 +121,9 @@ test("API valida registros, salva no PostgreSQL e recupera após reiniciar", {
     assert.ok(lista.every((r, i) => i === 0 || lista[i - 1].quando >= r.quando));
     assert.equal((await fetch(atual.url + "/nao-existe", { headers: { Authorization: `Bearer ${token}` } })).status, 404);
 
-    // Depois de 5 senhas erradas, o usuário fica bloqueado por um tempo.
-    for (let i = 0; i < 5; i++) assert.equal((await login({ usuario: "yasmin", senha: "x" })).status, 401);
-    assert.equal((await login({ usuario: "yasmin", senha: "senha123" })).status, 429);
+    // Depois de 5 senhas erradas, a conta fica bloqueada (gravado no banco) até a coordenação liberar.
+    for (let i = 0; i < 5; i++) assert.equal((await login({ usuario: "educadora", senha: "x" })).status, 401);
+    assert.equal((await login({ usuario: "educadora", senha: "senha123" })).status, 423);
     assert.equal((await fetch(atual.url + "/registros", { method: "OPTIONS" })).status, 204);
   } finally {
     await parar(atual).catch(() => {});

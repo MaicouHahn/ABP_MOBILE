@@ -22,11 +22,14 @@ export const colors = {
   onPrimaryMuted: "#CFE3DD",
 };
 
+// IBM Plex Sans: a mesma fonte do protótipo no Figma.
 export const fonts = {
-  regular: "Nunito_400Regular",
-  semibold: "Nunito_600SemiBold",
-  bold: "Nunito_700Bold",
-  extrabold: "Nunito_800ExtraBold",
+  regular: "IBMPlexSans_400Regular",
+  medium: "IBMPlexSans_500Medium",
+  semibold: "IBMPlexSans_600SemiBold",
+  bold: "IBMPlexSans_700Bold",
+  // A IBM Plex Sans não tem peso 800; o negrito é o mais forte.
+  extrabold: "IBMPlexSans_700Bold",
 };
 
 export const radius = { sm: 12, md: 14, lg: 18, xl: 28 };

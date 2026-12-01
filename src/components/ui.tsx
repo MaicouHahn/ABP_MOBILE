@@ -1,9 +1,11 @@
 // Componentes visuais reutilizados pelas telas (os mesmos do protótipo no Figma).
 import type { ComponentProps, ReactNode } from "react";
 import {
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -109,11 +111,14 @@ export function Avatar({
   tom,
   tamanho = 44,
   selecionado,
+  quadrado,
 }: {
   iniciais: string;
   tom: Tom;
   tamanho?: number;
   selecionado?: boolean;
+  /** Quadrado arredondado (lista de acolhidos no Figma). */
+  quadrado?: boolean;
 }) {
   return (
     <View
@@ -122,7 +127,7 @@ export function Avatar({
         {
           width: tamanho,
           height: tamanho,
-          borderRadius: tamanho / 2,
+          borderRadius: quadrado ? tamanho * 0.3 : tamanho / 2,
           backgroundColor: selecionado ? colors.primary : tom.fundo,
           borderWidth: selecionado ? 3 : 0,
           borderColor: colors.primarySoft,
@@ -185,19 +190,35 @@ export function Busca({ valor, onChange, placeholder }: { valor: string; onChang
 
 /* ---------- Botões ---------- */
 
-export function BotaoVoltar() {
+export function BotaoVoltar({ fechar, onPress }: { fechar?: boolean; onPress?: () => void }) {
   const navigation = useNavigation();
   return (
-    <Pressable onPress={() => navigation.goBack()} style={s.voltar} accessibilityLabel="Voltar" hitSlop={8}>
-      <Feather name="chevron-left" size={22} color={colors.text} />
+    <Pressable
+      onPress={onPress ?? (() => navigation.goBack())}
+      style={s.voltar}
+      accessibilityLabel={fechar ? "Fechar" : "Voltar"}
+      hitSlop={8}
+    >
+      <Feather name={fechar ? "x" : "chevron-left"} size={22} color={colors.text} />
     </Pressable>
   );
 }
 
-export function Cabecalho({ titulo, subtitulo }: { titulo: string; subtitulo?: string }) {
+export function Cabecalho({
+  titulo,
+  subtitulo,
+  fechar,
+  onVoltar,
+}: {
+  titulo: string;
+  subtitulo?: string;
+  /** Mostra "X" no lugar da seta (telas de cadastro). */
+  fechar?: boolean;
+  onVoltar?: () => void;
+}) {
   return (
     <View style={s.cabecalho}>
-      <BotaoVoltar />
+      <BotaoVoltar fechar={fechar} onPress={onVoltar} />
       <View style={{ flex: 1 }}>
         <Text style={s.cabecalhoTitulo}>{titulo}</Text>
         {subtitulo && <Subtitulo>{subtitulo}</Subtitulo>}
@@ -206,11 +227,11 @@ export function Cabecalho({ titulo, subtitulo }: { titulo: string; subtitulo?: s
   );
 }
 
-/** Botão flutuante coral ("+ Registrar"). */
-export function Fab({ texto, onPress }: { texto: string; onPress: () => void }) {
+/** Botão flutuante verde ("+ Entrada", "Cadastrar", "Novo usuário"). */
+export function Fab({ texto, onPress, icone = "plus" }: { texto: string; onPress: () => void; icone?: IconeFeather }) {
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [s.fab, pressed && s.pressionado]} accessibilityRole="button">
-      <Feather name="plus" size={20} color="#FFFFFF" />
+      <Feather name={icone} size={20} color="#FFFFFF" />
       <Text style={s.fabTexto}>{texto}</Text>
     </Pressable>
   );
@@ -268,9 +289,9 @@ const s = StyleSheet.create({
   },
   buscaInput: { flex: 1, fontFamily: fonts.regular, fontSize: 15, color: colors.text },
   voltar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
@@ -278,7 +299,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   cabecalho: { flexDirection: "row", alignItems: "center", gap: 12 },
-  cabecalhoTitulo: { fontFamily: fonts.extrabold, fontSize: 20, color: colors.text },
+  cabecalhoTitulo: { fontFamily: fonts.bold, fontSize: 22, color: colors.text },
   fab: {
     position: "absolute",
     right: 20,
@@ -290,12 +311,217 @@ const s = StyleSheet.create({
     paddingRight: 20,
     height: 52,
     borderRadius: 999,
-    backgroundColor: colors.accent,
+    backgroundColor: colors.primary,
     elevation: 6,
-    shadowColor: "#99501A",
+    shadowColor: "#1F4F45",
     shadowOpacity: 0.3,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 6 },
   },
   fabTexto: { fontFamily: fonts.extrabold, fontSize: 15, color: "#FFFFFF" },
 });
+
+/* ---------- Componentes das telas da coordenação ---------- */
+
+/** Cartão com título, explicação e interruptor ("Responsável pela despensa"). */
+export function Interruptor({
+  titulo,
+  descricao,
+  valor,
+  onChange,
+}: {
+  titulo: string;
+  descricao?: string;
+  valor: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <View style={[x.cartao, x.linha]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={x.titulo}>{titulo}</Text>
+        {descricao && <Text style={x.descricao}>{descricao}</Text>}
+      </View>
+      <Switch
+        value={valor}
+        onValueChange={onChange}
+        trackColor={{ false: "#D9DCD8", true: colors.primary }}
+        thumbColor="#FFFFFF"
+        accessibilityLabel={titulo}
+      />
+    </View>
+  );
+}
+
+/** Linha de lista com ícone, título, subtítulo e seta (tela Gestão, Relatórios...). */
+export function LinhaLista({
+  titulo,
+  subtitulo,
+  icone,
+  tom,
+  onPress,
+  direita,
+  ultimo,
+}: {
+  titulo: string;
+  subtitulo?: string;
+  icone?: IconeFeather;
+  tom?: Tom;
+  onPress?: () => void;
+  /** Substitui a seta (ex.: ícone de download, etiqueta). */
+  direita?: ReactNode;
+  ultimo?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [x.linhaLista, !ultimo && x.linhaListaBorda, pressed && { opacity: 0.6 }]}
+      accessibilityRole={onPress ? "button" : undefined}
+    >
+      {icone && tom && <CaixaIcone icone={icone} tom={tom} tamanho={48} />}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={x.titulo}>{titulo}</Text>
+        {subtitulo && <Text style={x.descricao} numberOfLines={1}>{subtitulo}</Text>}
+      </View>
+      {direita ?? (onPress ? <Feather name="chevron-right" size={20} color={colors.muted} /> : null)}
+    </Pressable>
+  );
+}
+
+/** Seletor segmentado: "Feminino | Masculino", "Mês | Trimestre | 2026". */
+export function Segmentado<T extends string>({
+  opcoes,
+  valor,
+  onChange,
+  rotulos,
+}: {
+  opcoes: readonly T[];
+  valor: T | null;
+  onChange: (v: T) => void;
+  rotulos?: Partial<Record<T, string>>;
+}) {
+  return (
+    <View style={x.segmentado}>
+      {opcoes.map((o) => {
+        const ativo = o === valor;
+        return (
+          <Pressable
+            key={o}
+            onPress={() => onChange(o)}
+            style={[x.segmento, ativo && x.segmentoAtivo]}
+            accessibilityRole="button"
+            accessibilityState={{ selected: ativo }}
+          >
+            <Text style={[x.segmentoTexto, ativo && x.segmentoTextoAtivo]}>{rotulos?.[o] ?? o}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** "Etapa 2 de 4 · Acolhimento e medida" com a barra de progresso em 4 partes. */
+export function Etapas({ atual, total, nome }: { atual: number; total: number; nome: string }) {
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={s.linhaEntre}>
+        <Text style={x.descricao}>Etapa {atual} de {total}</Text>
+        <Text style={[x.titulo, { color: colors.primary, fontSize: 14 }]}>{nome}</Text>
+      </View>
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        {Array.from({ length: total }, (_, i) => (
+          <View key={i} style={[x.etapa, i < atual && { backgroundColor: colors.primary }]} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Rótulo de seção de formulário ("Perfil *", "Equipe de plantão"). */
+export function Rotulo({ children }: { children: ReactNode }) {
+  return <Text style={x.rotulo}>{children}</Text>;
+}
+
+/** Chips que quebram linha (perfis, equipes, município da vaga). */
+export function GrupoChips({ children }: { children: ReactNode }) {
+  return <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{children}</View>;
+}
+
+/** Painel que sobe de baixo da tela ("Senha temporária gerada"). */
+export function PainelInferior({
+  visivel,
+  onFechar,
+  children,
+}: {
+  visivel: boolean;
+  onFechar: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Modal visible={visivel} transparent animationType="slide" onRequestClose={onFechar}>
+      <Pressable style={x.fundoModal} onPress={onFechar} accessibilityLabel="Fechar" />
+      <View style={x.painel}>
+        <View style={x.alca} />
+        {children}
+      </View>
+    </Modal>
+  );
+}
+
+/** Aviso em caixa azul-clara com ícone (ex.: "Uma senha temporária será gerada ao salvar."). */
+export function Aviso({ icone = "info", children, tom }: { icone?: IconeFeather; children: ReactNode; tom: Tom }) {
+  return (
+    <View style={[x.aviso, { backgroundColor: tom.fundo }]}>
+      <Feather name={icone} size={18} color={tom.cor} style={{ marginTop: 1 }} />
+      <Text style={[x.descricao, { color: tom.cor, flex: 1, fontSize: 14 }]}>{children}</Text>
+    </View>
+  );
+}
+
+const x = StyleSheet.create({
+  cartao: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  linha: { flexDirection: "row", alignItems: "center", gap: 12 },
+  titulo: { fontFamily: fonts.semibold, fontSize: 16, color: colors.text },
+  descricao: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
+  linhaLista: { flexDirection: "row", alignItems: "center", gap: 14, paddingVertical: 14 },
+  linhaListaBorda: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  segmentado: {
+    flexDirection: "row",
+    backgroundColor: "#ECE8E0",
+    borderRadius: radius.md,
+    padding: 4,
+  },
+  segmento: { flex: 1, alignItems: "center", justifyContent: "center", height: 44, borderRadius: 11 },
+  segmentoAtivo: {
+    backgroundColor: colors.surface,
+    elevation: 1,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+  },
+  segmentoTexto: { fontFamily: fonts.medium, fontSize: 15, color: colors.muted },
+  segmentoTextoAtivo: { fontFamily: fonts.semibold, color: colors.text },
+  etapa: { flex: 1, height: 6, borderRadius: 3, backgroundColor: "#E6E1D8" },
+  rotulo: { fontFamily: fonts.semibold, fontSize: 15, color: colors.text },
+  fundoModal: { flex: 1, backgroundColor: "rgba(31, 42, 40, 0.35)" },
+  painel: {
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 32,
+    gap: 16,
+  },
+  alca: { alignSelf: "center", width: 40, height: 4, borderRadius: 2, backgroundColor: colors.border },
+  aviso: { flexDirection: "row", gap: 10, padding: 14, borderRadius: radius.md },
+});
+

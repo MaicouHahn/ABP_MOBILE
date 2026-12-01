@@ -3,11 +3,11 @@ import { ActivityIndicator, Text, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
   useFonts,
-  Nunito_400Regular,
-  Nunito_600SemiBold,
-  Nunito_700Bold,
-  Nunito_800ExtraBold,
-} from "@expo-google-fonts/nunito";
+  IBMPlexSans_400Regular,
+  IBMPlexSans_500Medium,
+  IBMPlexSans_600SemiBold,
+  IBMPlexSans_700Bold,
+} from "@expo-google-fonts/ibm-plex-sans";
 import { DadosProvider } from "./src/data/DadosContext";
 import { Rotas } from "./src/navigation/Rotas";
 import { LimiteErro } from "./src/components/LimiteErro";
@@ -18,10 +18,10 @@ const LIMITE_FONTE_MS = 4000;
 
 export default function App() {
   const [fontesCarregadas, erroFontes] = useFonts({
-    Nunito_400Regular,
-    Nunito_600SemiBold,
-    Nunito_700Bold,
-    Nunito_800ExtraBold,
+    IBMPlexSans_400Regular,
+    IBMPlexSans_500Medium,
+    IBMPlexSans_600SemiBold,
+    IBMPlexSans_700Bold,
   });
   const [tempoEsgotado, setTempoEsgotado] = useState(false);
 
@@ -31,7 +31,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (erroFontes) console.warn("Não foi possível carregar a fonte Nunito:", erroFontes);
+    if (erroFontes) console.warn("Não foi possível carregar a fonte IBM Plex Sans:", erroFontes);
   }, [erroFontes]);
 
   // Nunca fica preso: abre quando a fonte carrega, falha ou o tempo acaba.

@@ -40,7 +40,10 @@ export function gerarToken(usuario, segredo, duracaoS = DURACAO_TOKEN_S) {
     sub: usuario.id,
     usuario: usuario.usuario,
     nome: usuario.nome,
+    perfil: usuario.perfil ?? "educadora",
     iat: agora,
+    // Milissegundos: permite saber se o token é anterior a um "encerrar sessões" no mesmo segundo.
+    iatMs: Date.now(),
     exp: agora + duracaoS,
   }));
   return `${cabecalho}.${corpo}.${assinar(`${cabecalho}.${corpo}`, segredo)}`;
@@ -64,33 +67,4 @@ export function lerToken(token, segredo) {
   } catch {
     return null;
   }
-}
-
-// ---------- Limite de tentativas ----------
-// Depois de 5 senhas erradas para o mesmo usuário, bloqueia por 15 minutos.
-
-const MAX_TENTATIVAS = 5;
-const JANELA_MS = 15 * 60 * 1000;
-
-export function criarLimitador() {
-  const falhas = new Map();
-  return {
-    bloqueado(chave) {
-      const f = falhas.get(chave);
-      if (!f) return false;
-      if (Date.now() - f.inicio > JANELA_MS) {
-        falhas.delete(chave);
-        return false;
-      }
-      return f.vezes >= MAX_TENTATIVAS;
-    },
-    falhou(chave) {
-      const f = falhas.get(chave);
-      if (!f || Date.now() - f.inicio > JANELA_MS) falhas.set(chave, { vezes: 1, inicio: Date.now() });
-      else f.vezes += 1;
-    },
-    acertou(chave) {
-      falhas.delete(chave);
-    },
-  };
 }

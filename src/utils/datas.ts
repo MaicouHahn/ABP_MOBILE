@@ -80,3 +80,14 @@ export function plantaoAtual(d = new Date()) {
   const h = d.getHours();
   return h >= 7 && h < 19 ? "Plantão Dia · 07h–19h" : "Plantão Noite · 19h–07h";
 }
+
+/** Date → "2026-12-31" (data local, sem horário), formato usado pela API. */
+export function paraDataISO(d: Date) {
+  return `${d.getFullYear()}-${doisDigitos(d.getMonth() + 1)}-${doisDigitos(d.getDate())}`;
+}
+
+/** "2026-12-31" → Date local à meia-noite (evita o dia "voltar" por causa do fuso). */
+export function lerDataISO(texto: string): Date {
+  const [ano, mes, dia] = texto.split("-").map(Number);
+  return new Date(ano, mes - 1, dia);
+}

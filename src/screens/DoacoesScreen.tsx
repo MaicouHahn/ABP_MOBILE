@@ -4,6 +4,7 @@ import { Feather } from "@expo/vector-icons";
 import { Tela } from "../components/Tela";
 import { Button } from "../components/Button";
 import { TextField } from "../components/TextField";
+import { PainelMotivo } from "../components/PainelMotivo";
 import { CaixaIcone, Card, Chip, Divisor, Etiqueta, Subtitulo, Titulo, TituloSecao } from "../components/ui";
 import { useDados } from "../data/DadosContext";
 import type { Destino, Doacao, ItemDoado } from "../data/tipos";
@@ -23,7 +24,9 @@ function textoDoRecibo(d: Doacao) {
 }
 
 export function DoacoesScreen() {
-  const { doacoes, emitirRecibo } = useDados();
+  const { doacoes, emitirRecibo, usuario, cancelarRecibo } = useDados();
+  const coordenacao = usuario?.perfil === "coordenacao";
+  const [paraCancelar, setParaCancelar] = useState<Doacao | null>(null);
   const [doador, setDoador] = useState("");
   const [data, setData] = useState(dataBR(new Date()));
   const [destino, setDestino] = useState<Destino>("Casa");
@@ -31,9 +34,11 @@ export function DoacoesScreen() {
   const [novoItem, setNovoItem] = useState("");
   const [novaQtd, setNovaQtd] = useState("1");
   const [ultimo, setUltimo] = useState<Doacao | null>(null);
+  const [emitindo, setEmitindo] = useState(false);
 
   const ano = new Date().getFullYear();
-  const doAno = doacoes.filter((d) => d.data.getFullYear() === ano);
+  // Recibos cancelados não contam no Balanço Social.
+  const doAno = doacoes.filter((d) => d.data.getFullYear() === ano && !d.canceladoEm);
   const totalItens = doAno.reduce((soma, d) => soma + d.itens.reduce((s, i) => s + i.quantidade, 0), 0);
 
   function adicionarItem() {
@@ -43,17 +48,25 @@ export function DoacoesScreen() {
     setNovaQtd("1");
   }
 
-  function emitir() {
+  async function emitir() {
+    if (emitindo) return;
     const dataDoacao = lerDataBR(data);
     if (!doador.trim()) return Alert.alert("Falta o doador", "Informe quem fez a doação.");
     if (itens.length === 0) return Alert.alert("Sem itens", "Adicione pelo menos um item doado.");
     if (!dataDoacao) return Alert.alert("Data inválida", "Use o formato DD/MM/AAAA.");
 
-    const recibo = emitirRecibo({ doador: doador.trim(), data: dataDoacao, destino, itens });
-    setUltimo(recibo);
-    setDoador("");
-    setItens([]);
-    Alert.alert("Recibo emitido", `Recibo nº ${recibo.numero} para ${recibo.doador}.`);
+    setEmitindo(true);
+    try {
+      const recibo = await emitirRecibo({ doador: doador.trim(), data: dataDoacao, destino, itens });
+      setUltimo(recibo);
+      setDoador("");
+      setItens([]);
+      Alert.alert("Recibo emitido", `Recibo nº ${recibo.numero} para ${recibo.doador}.`);
+    } catch (e) {
+      Alert.alert("Recibo não emitido", e instanceof Error ? e.message : "Tente de novo.");
+    } finally {
+      setEmitindo(false);
+    }
   }
 
   async function compartilhar(d: Doacao) {
@@ -159,7 +172,7 @@ export function DoacoesScreen() {
         </View>
       </View>
 
-      <Button title="Emitir recibo" icone="file-text" onPress={emitir} />
+      <Button title="Emitir recibo" icone="file-text" onPress={() => void emitir()} loading={emitindo} />
       {ultimo && (
         <Button title={`Compartilhar recibo nº ${ultimo.numero}`} icone="share" variante="secundario" onPress={() => compartilhar(ultimo)} />
       )}
@@ -169,20 +182,46 @@ export function DoacoesScreen() {
         {doacoes.slice(0, 5).map((d, i) => (
           <View key={d.id}>
             {i > 0 && <Divisor />}
-            <Pressable style={styles.linhaRecibo} onPress={() => compartilhar(d)}>
+            <Pressable
+              style={styles.linhaRecibo}
+              onPress={() => {
+                if (d.canceladoEm) {
+                  return Alert.alert(`Recibo nº ${d.numero} cancelado`, `Por ${d.canceladoPor ?? "—"} · motivo: ${d.motivoCancelamento ?? "—"}`);
+                }
+                if (!coordenacao) return compartilhar(d);
+                Alert.alert(`Recibo nº ${d.numero}`, d.doador, [
+                  { text: "Compartilhar", onPress: () => compartilhar(d) },
+                  { text: "Cancelar recibo", style: "destructive", onPress: () => setParaCancelar(d) },
+                  { text: "Fechar", style: "cancel" },
+                ]);
+              }}
+            >
               <View style={{ flex: 1 }}>
-                <Text style={styles.itemNome}>
+                <Text style={[styles.itemNome, d.canceladoEm && styles.riscado]}>
                   Nº {d.numero} · {d.doador}
                 </Text>
                 <Text style={styles.itemQtd}>
                   {dataBR(d.data)} · {d.itens.length} {d.itens.length === 1 ? "item" : "itens"} · {d.destino}
                 </Text>
               </View>
-              <Feather name="share-2" size={18} color={colors.muted} />
+              {d.canceladoEm ? (
+                <Etiqueta texto="Cancelado" tom={tons.vermelho} />
+              ) : (
+                <Feather name={coordenacao ? "more-horizontal" : "share-2"} size={18} color={colors.muted} />
+              )}
             </Pressable>
           </View>
         ))}
       </Card>
+
+      <PainelMotivo
+        visivel={paraCancelar !== null}
+        titulo={`Cancelar recibo nº ${paraCancelar?.numero ?? ""}`}
+        texto="O recibo continua na lista, marcado como cancelado, e deixa de contar no Balanço Social. O número não é reaproveitado."
+        rotuloBotao="Cancelar recibo"
+        onConfirmar={(motivo) => cancelarRecibo(paraCancelar!.id, motivo)}
+        onFechar={() => setParaCancelar(null)}
+      />
     </Tela>
   );
 }
@@ -219,5 +258,6 @@ const styles = StyleSheet.create({
   adicionar: { flexDirection: "row", alignItems: "center", gap: 6 },
   adicionarTexto: { fontFamily: fonts.extrabold, fontSize: 14, color: colors.primary },
   rotulo: { fontFamily: fonts.bold, fontSize: 13, color: colors.muted },
+  riscado: { textDecorationLine: "line-through", color: colors.muted },
   linhaRecibo: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 12 },
 });

@@ -9,9 +9,12 @@ import { colors, fonts, tons, type Tom } from "../theme";
 import { diasAte, hora, plantaoAtual, saudacao } from "../utils/datas";
 
 export function InicioScreen({ navigation }: TelaAbaProps<"Inicio">) {
-  const { educadora, sair, estoque, acolhidos, registros } = useDados();
+  const { educadora, usuario, sair, estoque, acolhidos, registros, config } = useDados();
+  const totalVagas = Object.values(config.vagas).reduce((a, b) => a + b, 0);
+  const despensa = usuario?.podeDespensa ?? false;
 
-  const vencendo = estoque.filter((i) => i.validade && diasAte(i.validade) <= 7);
+  // O aviso de validade só aparece para quem cuida da despensa.
+  const vencendo = despensa ? estoque.filter((i) => i.validade && diasAte(i.validade) <= 7) : [];
   const medicacoes = acolhidos
     .flatMap((a) => a.medicacoes.map((m) => ({ acolhido: a, ...m })))
     .sort((a, b) => a.proximoHorario.localeCompare(b.proximoHorario));
@@ -19,9 +22,13 @@ export function InicioScreen({ navigation }: TelaAbaProps<"Inicio">) {
 
   const acoes: { titulo: string; sub: string; icone: IconeFeather; tom: Tom; ir: () => void }[] = [
     { titulo: "Registro rápido", sub: "Troca, banho, mamadeira", icone: "clipboard", tom: tons.verde, ir: () => navigation.navigate("RegistroRapido") },
-    { titulo: "Acolhidos", sub: `${acolhidos.length} de 21 vagas`, icone: "users", tom: tons.azul, ir: () => navigation.navigate("Acolhidos") },
-    { titulo: "Nova entrada", sub: "Estoque e validade", icone: "package", tom: tons.coral, ir: () => navigation.navigate("NovaEntrada") },
-    { titulo: "Novo recibo", sub: "Doações recebidas", icone: "file-text", tom: tons.roxo, ir: () => navigation.navigate("Doacoes") },
+    { titulo: "Acolhidos", sub: `${acolhidos.length} de ${totalVagas} vagas`, icone: "users", tom: tons.azul, ir: () => navigation.navigate("Acolhidos") },
+    ...(despensa
+      ? [
+          { titulo: "Nova entrada", sub: "Estoque e validade", icone: "package" as IconeFeather, tom: tons.coral, ir: () => navigation.navigate("NovaEntrada") },
+          { titulo: "Novo recibo", sub: "Doações recebidas", icone: "file-text" as IconeFeather, tom: tons.roxo, ir: () => navigation.navigate("Doacoes") },
+        ]
+      : []),
   ];
 
   function confirmarSaida() {

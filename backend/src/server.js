@@ -1,38 +1,22 @@
 import { createServer } from "node:http";
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { abrirBanco, criarUsuario, FORMATO_USUARIO } from "./banco.js";
-import { conferirSenha, criarLimitador, gerarHashSenha, gerarToken, lerToken } from "./auth.js";
+import { abrirBanco } from "./banco.js";
+import { criarAcesso, perfilJson, usuarioLogado } from "./acesso.js";
+import { lerCorpo, responder } from "./http.js";
+import { eCoordenacao } from "./perfis.js";
+import { acolhidoExiste, rotas } from "./rotas.js";
+import { rotasUsuarios } from "./rotas-usuarios.js";
+import { rotasComId } from "./rotas-edicao.js";
+import { listarAuditoria } from "./auditoria.js";
+import { alterarConfiguracoes, configuracaoPublica, verConfiguracoes } from "./configuracoes.js";
 
 const tipos = ["troca", "banho", "mamadeira", "medicacao", "ronda", "ocorrencia"];
-// IDs dos acolhidos fictícios que já existem em src/data/exemplos.ts.
-// O cadastro de acolhidos no banco será uma próxima etapa.
-const acolhidos = ["a1", "a2", "a3", "a4", "a5", "a6", "a7"];
-
-function responder(res, status, dados) {
-  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  res.end(JSON.stringify(dados));
-}
-
-async function lerCorpo(req) {
-  const partes = [];
-  let tamanho = 0;
-  for await (const parte of req) {
-    tamanho += parte.length;
-    if (tamanho > 16_384) throw new Error("Corpo muito grande.");
-    partes.push(parte);
-  }
-  const dados = JSON.parse(Buffer.concat(partes).toString("utf8"));
-  if (!dados || Array.isArray(dados) || typeof dados !== "object") {
-    throw new Error("Envie um objeto JSON.");
-  }
-  return dados;
-}
 
 function validar(dados) {
   if (!tipos.includes(dados.tipo)) return "Tipo de registro inválido.";
-  if (dados.acolhidoId != null && !acolhidos.includes(dados.acolhidoId)) {
+  if (dados.acolhidoId != null && (typeof dados.acolhidoId !== "string" || dados.acolhidoId.length > 40)) {
     return "Acolhido inválido.";
   }
   if (!["ronda", "ocorrencia"].includes(dados.tipo) && !dados.acolhidoId) {
@@ -57,13 +41,10 @@ function paraJson(linha) {
     observacao: linha.observacao,
     quando: new Date(linha.quando).toISOString(),
     autora: linha.autora,
+    autoraId: linha.autora_id ?? null,
+    editadoEm: linha.editado_em ? new Date(linha.editado_em).toISOString() : null,
+    editadoPor: linha.editado_por ?? null,
   };
-}
-
-/** Lê o token do cabeçalho "Authorization: Bearer <token>". */
-function usuarioLogado(req, segredo) {
-  const [tipo, token] = (req.headers.authorization || "").split(" ");
-  return tipo === "Bearer" ? lerToken(token, segredo) : null;
 }
 
 /**
@@ -71,19 +52,16 @@ function usuarioLogado(req, segredo) {
  * @param {import("pg").Pool} banco conexão aberta com abrirBanco()
  * @param {{ segredo: string }} opcoes segredo usado para assinar os tokens (JWT_SECRET)
  */
-export function criarApi(banco, { segredo, codigoCadastro = "" }) {
+export function criarApi(banco, { segredo }) {
   if (!segredo || segredo.length < 32) {
     throw new Error("Defina JWT_SECRET com pelo menos 32 caracteres (rode: npm run gerar-segredo).");
   }
-  const limitador = criarLimitador();
-  // Hash de uma senha qualquer, usado quando o usuário não existe. Assim a resposta
-  // demora o mesmo tempo e ninguém descobre quais usuários existem pelo tempo.
-  const hashFalso = gerarHashSenha("senha-que-nao-existe");
+  const acesso = criarAcesso(banco, segredo);
 
   return createServer(async (req, res) => {
     // Permite a demonstração também pelo Expo Web.
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -91,89 +69,34 @@ export function criarApi(banco, { segredo, codigoCadastro = "" }) {
     }
     const rota = new URL(req.url, "http://localhost").pathname;
     try {
+      // ---- Rotas abertas ----
       if (req.method === "GET" && rota === "/health") {
         await banco.query("SELECT 1");
         return responder(res, 200, { status: "ok", banco: "PostgreSQL" });
       }
-      if (req.method === "POST" && rota === "/login") {
-        let dados;
-        try {
-          dados = await lerCorpo(req);
-        } catch {
-          return responder(res, 400, { erro: "Envie um JSON válido." });
-        }
-        const usuario = typeof dados.usuario === "string" ? dados.usuario.trim().toLowerCase() : "";
-        const senha = typeof dados.senha === "string" ? dados.senha : "";
-        if (!usuario || !senha) return responder(res, 400, { erro: "Preencha usuário e senha." });
-        if (limitador.bloqueado(usuario)) {
-          return responder(res, 429, { erro: "Muitas tentativas. Aguarde 15 minutos ou fale com a coordenação." });
-        }
-        const { rows } = await banco.query(
-          "SELECT id, usuario, nome, senha_hash FROM usuarios WHERE usuario = $1",
-          [usuario],
-        );
-        const encontrado = rows[0];
-        const senhaCerta = await conferirSenha(senha, encontrado?.senha_hash ?? await hashFalso);
-        if (!encontrado || !senhaCerta) {
-          limitador.falhou(usuario);
-          // Mesma mensagem nos dois casos: não revela se o usuário existe.
-          return responder(res, 401, { erro: "Usuário ou senha incorretos." });
-        }
-        limitador.acertou(usuario);
-        return responder(res, 200, {
-          token: gerarToken(encontrado, segredo),
-          usuario: { usuario: encontrado.usuario, nome: encontrado.nome },
-        });
-      }
+      if (req.method === "POST" && rota === "/login") return await acesso.login(req, res);
+      if (req.method === "POST" && rota === "/senha/pedido") return await acesso.pedirSenha(req, res);
+      if (req.method === "GET" && rota === "/config/publica") return await configuracaoPublica(res, banco);
 
-      if (req.method === "POST" && rota === "/cadastro") {
-        if (!codigoCadastro) {
-          return responder(res, 403, { erro: "O cadastro pelo app não está habilitado. Fale com a coordenação." });
-        }
-        let dados;
-        try {
-          dados = await lerCorpo(req);
-        } catch {
-          return responder(res, 400, { erro: "Envie um JSON válido." });
-        }
-        const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
-        const chave = `cadastro:${ip}`;
-        if (limitador.bloqueado(chave)) {
-          return responder(res, 429, { erro: "Muitas tentativas. Aguarde 15 minutos." });
-        }
-        const codigo = typeof dados.codigo === "string" ? dados.codigo : "";
-        const a = Buffer.from(createHash("sha256").update(codigo).digest());
-        const b = Buffer.from(createHash("sha256").update(codigoCadastro).digest());
-        if (!timingSafeEqual(a, b)) {
-          limitador.falhou(chave);
-          return responder(res, 403, { erro: "Código de cadastro incorreto." });
-        }
-        const usuario = typeof dados.usuario === "string" ? dados.usuario.trim().toLowerCase() : "";
-        const nome = typeof dados.nome === "string" ? dados.nome.trim() : "";
-        const senha = typeof dados.senha === "string" ? dados.senha : "";
-        if (!FORMATO_USUARIO.test(usuario)) {
-          return responder(res, 400, { erro: "Usuário: 3 a 40 caracteres, só letras minúsculas, números, ponto, _ ou -." });
-        }
-        if (!nome || nome.length > 100) return responder(res, 400, { erro: "Informe seu nome (até 100 caracteres)." });
-        if (senha.length < 6 || senha.length > 200) {
-          return responder(res, 400, { erro: "A senha precisa ter pelo menos 6 caracteres." });
-        }
-        const criado = await criarUsuario(banco, {
-          id: randomUUID(), usuario, nome, senhaHash: await gerarHashSenha(senha),
-        });
-        if (!criado) return responder(res, 409, { erro: "Esse usuário já existe. Escolha outro." });
-        limitador.acertou(chave);
-        return responder(res, 201, { usuario: { usuario, nome } });
-      }
-
-      // Daqui para baixo, só quem fez login.
-      const logado = usuarioLogado(req, segredo);
+      // ---- Daqui para baixo, só quem fez login ----
+      const logado = await usuarioLogado(req, segredo, banco);
       if (!logado) {
         return responder(res, 401, { erro: "Faça login para continuar." });
       }
+      if (req.method === "GET" && rota === "/eu") {
+        const { rows } = await banco.query("SELECT * FROM usuarios WHERE id = $1", [logado.sub]);
+        return responder(res, 200, { usuario: perfilJson(rows[0]), precisaTrocarSenha: logado.precisaTrocarSenha });
+      }
+      if (req.method === "POST" && rota === "/eu/senha") return await acesso.trocarSenha(req, res, logado);
+      // Com senha temporária, só dá para trocar a senha (tela "Crie sua senha").
+      if (logado.precisaTrocarSenha) {
+        return responder(res, 403, { erro: "Crie sua senha antes de continuar.", codigo: "TROCAR_SENHA" });
+      }
 
       if (req.method === "GET" && rota === "/registros") {
-        const { rows } = await banco.query("SELECT * FROM registros ORDER BY quando DESC, id DESC");
+        const { rows } = await banco.query(
+          "SELECT * FROM registros WHERE excluido_em IS NULL ORDER BY quando DESC, id DESC",
+        );
         return responder(res, 200, rows.map(paraJson));
       }
       if (req.method === "POST" && rota === "/registros") {
@@ -185,10 +108,13 @@ export function criarApi(banco, { segredo, codigoCadastro = "" }) {
         }
         const erro = validar(dados);
         if (erro) return responder(res, 400, { erro });
+        if (dados.acolhidoId && !(await acolhidoExiste(banco, dados.acolhidoId))) {
+          return responder(res, 400, { erro: "Acolhido inválido." });
+        }
         // Os valores vão separados do SQL ($1, $2...) para não virarem comandos.
         const { rows } = await banco.query(
-          `INSERT INTO registros (id, tipo, acolhido_id, quantidade, observacao, quando, autora)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
+          `INSERT INTO registros (id, tipo, acolhido_id, quantidade, observacao, quando, autora, autora_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            RETURNING *`,
           [
             randomUUID(),
@@ -199,9 +125,34 @@ export function criarApi(banco, { segredo, codigoCadastro = "" }) {
             new Date().toISOString(),
             // A autora vem do token, não do app: ninguém registra em nome de outra pessoa.
             logado.nome,
+            logado.sub,
           ],
         );
         return responder(res, 201, paraJson(rows[0]));
+      }
+
+      const tratar = rotas[`${req.method} ${rota}`];
+      if (tratar) return await tratar({ req, res, banco, logado });
+
+      // Rotas com identificador: /registros/:id, /acolhidos/:id/desligar, /estoque/:id...
+      for (const [metodo, padrao, funcao] of rotasComId) {
+        const m = req.method === metodo && padrao.exec(rota);
+        if (m) return await funcao({ req, res, banco, logado, id: m[1].toLowerCase(), paraJson });
+      }
+
+      if (req.method === "GET" && rota === "/configuracoes") return await verConfiguracoes({ res, banco });
+      if (rota === "/auditoria" || rota === "/configuracoes") {
+        if (!eCoordenacao(logado)) return responder(res, 403, { erro: "Só a coordenação pode ver a auditoria e mudar as configurações." });
+        if (req.method === "GET" && rota === "/auditoria") return await listarAuditoria({ req, res, banco });
+        if (req.method === "PATCH" && rota === "/configuracoes") return await alterarConfiguracoes({ req, res, banco, logado });
+      }
+
+      if (rota === "/usuarios" || rota.startsWith("/usuarios/") || rota === "/pedidos-senha") {
+        if (!eCoordenacao(logado)) {
+          return responder(res, 403, { erro: "Só a coordenação pode gerenciar a equipe e os acessos." });
+        }
+        const resposta = await rotasUsuarios({ req, res, banco, logado, rota });
+        if (resposta !== false) return;
       }
       return responder(res, 404, { erro: "Rota não encontrada." });
     } catch (erro) {
@@ -219,7 +170,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       throw new Error("falta o JWT_SECRET no .env. Rode: npm run gerar-segredo");
     }
     const banco = await abrirBanco(process.env.DATABASE_URL);
-    const servidor = criarApi(banco, { segredo, codigoCadastro: process.env.CODIGO_CADASTRO || "" });
+    const servidor = criarApi(banco, { segredo });
     servidor.listen(porta, "0.0.0.0", () => console.log(`API Acolher na porta ${porta} (PostgreSQL conectado)`));
     servidor.on("error", (erro) => {
       console.error("Não foi possível iniciar a API:", erro.message);

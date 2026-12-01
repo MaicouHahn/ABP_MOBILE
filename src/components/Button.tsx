@@ -7,7 +7,8 @@ interface Props {
   title: string;
   onPress: () => void;
   icone?: IconeFeather;
-  variante?: "primario" | "secundario";
+  /** perigo: vermelho claro, para excluir, desligar e cancelar. */
+  variante?: "primario" | "secundario" | "perigo";
   loading?: boolean;
   disabled?: boolean;
 }
@@ -15,7 +16,7 @@ interface Props {
 export function Button({ title, onPress, icone, variante = "primario", loading, disabled }: Props) {
   const inativo = disabled || loading;
   const primario = variante === "primario";
-  const corTexto = primario ? "#FFFFFF" : colors.primary;
+  const corTexto = primario ? "#FFFFFF" : variante === "perigo" ? colors.danger : colors.primary;
 
   return (
     <Pressable
@@ -25,7 +26,7 @@ export function Button({ title, onPress, icone, variante = "primario", loading, 
       accessibilityState={{ disabled: !!inativo }}
       style={({ pressed }) => [
         styles.botao,
-        primario ? styles.primario : styles.secundario,
+        primario ? styles.primario : variante === "perigo" ? styles.perigo : styles.secundario,
         (pressed || inativo) && styles.pressionado,
       ]}
     >
@@ -52,6 +53,7 @@ const styles = StyleSheet.create({
   },
   primario: { backgroundColor: colors.primary },
   secundario: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  perigo: { backgroundColor: colors.dangerSoft },
   pressionado: { opacity: 0.6 },
-  texto: { fontFamily: fonts.extrabold, fontSize: 16 },
+  texto: { fontFamily: fonts.semibold, fontSize: 17 },
 });

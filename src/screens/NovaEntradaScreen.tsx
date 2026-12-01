@@ -28,6 +28,7 @@ export function NovaEntradaScreen({ navigation }: TelaRaizProps<"NovaEntrada">) 
   const [doacao, setDoacao] = useState(false);
   const [doador, setDoador] = useState("");
   const [erro, setErro] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
 
   // Sugestões com os nomes que já existem no estoque (evita "Fermento" e "fermento em pó" duplicados).
   const sugestoes = useMemo(() => {
@@ -36,7 +37,8 @@ export function NovaEntradaScreen({ navigation }: TelaRaizProps<"NovaEntrada">) 
     return estoque.filter((i) => normalizar(i.nome).includes(termo) && normalizar(i.nome) !== termo).slice(0, 4);
   }, [estoque, nome]);
 
-  function salvar() {
+  async function salvar() {
+    if (salvando) return;
     if (!nome.trim()) return setErro("Informe o item.");
     let dataValidade: Date | null = null;
     if (!semValidade) {
@@ -44,16 +46,32 @@ export function NovaEntradaScreen({ navigation }: TelaRaizProps<"NovaEntrada">) 
       if (!dataValidade) return setErro("Informe a validade (DD/MM/AAAA) ou marque “Sem validade”.");
     }
 
-    registrarEntrada({ nome, quantidade, validade: dataValidade });
-    if (doacao) {
-      emitirRecibo({
-        doador: doador.trim() || "Doador anônimo",
-        data: new Date(),
-        destino: "Casa",
-        itens: [{ descricao: nome.trim(), quantidade, unidade: "un" }],
-      });
+    setErro(null);
+    setSalvando(true);
+    try {
+      await registrarEntrada({ nome, quantidade, validade: dataValidade });
+    } catch (e) {
+      setSalvando(false);
+      return setErro(e instanceof Error ? e.message : "Não foi possível salvar a entrada.");
     }
-    Alert.alert("Entrada salva", `${quantidade} × ${nome.trim()}${doacao ? " · recibo gerado em Doações" : ""}`);
+
+    let aviso = "";
+    if (doacao) {
+      try {
+        const recibo = await emitirRecibo({
+          doador: doador.trim() || "Doador anônimo",
+          data: new Date(),
+          destino: "Casa",
+          itens: [{ descricao: nome.trim(), quantidade, unidade: "un" }],
+        });
+        aviso = ` · recibo nº ${recibo.numero} gerado em Doações`;
+      } catch {
+        // A entrada já foi salva; só o recibo falhou. Dá para emitir pela tela Doações.
+        aviso = " · o recibo NÃO foi gerado. Emita pela tela Doações.";
+      }
+    }
+    setSalvando(false);
+    Alert.alert("Entrada salva", `${quantidade} × ${nome.trim()}${aviso}`);
     navigation.goBack();
   }
 
@@ -154,7 +172,7 @@ export function NovaEntradaScreen({ navigation }: TelaRaizProps<"NovaEntrada">) 
 
       {erro && <Text style={styles.erro}>{erro}</Text>}
 
-      <Button title="Salvar entrada" icone="check" onPress={salvar} />
+      <Button title="Salvar entrada" icone="check" onPress={() => void salvar()} loading={salvando} />
     </Tela>
   );
 }

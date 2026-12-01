@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { Tela } from "../components/Tela";
+import { PainelMotivo } from "../components/PainelMotivo";
+import { marcarProntuarioVisto } from "../services/api";
 import {
   Avatar,
   Cabecalho,
@@ -24,9 +26,16 @@ const ABAS = ["Resumo", "Saúde", "Comportamento", "Escola"] as const;
 type Aba = (typeof ABAS)[number];
 
 export function ProntuarioScreen({ route, navigation }: TelaRaizProps<"Prontuario">) {
-  const { buscarAcolhido, registros } = useDados();
+  const { buscarAcolhido, registros, usuario, desligarAcolhido } = useDados();
   const [aba, setAba] = useState<Aba>("Resumo");
+  const [desligando, setDesligando] = useState(false);
   const acolhido = buscarAcolhido(route.params.acolhidoId);
+  const coordenacao = usuario?.perfil === "coordenacao";
+
+  // Quem abriu o prontuário fica registrado na auditoria de acessos (LGPD/ECA).
+  useEffect(() => {
+    void marcarProntuarioVisto(route.params.acolhidoId);
+  }, [route.params.acolhidoId]);
 
   if (!acolhido) {
     return (
@@ -124,6 +133,31 @@ export function ProntuarioScreen({ route, navigation }: TelaRaizProps<"Prontuari
         </View>
       </View>
 
+      {coordenacao && (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Pressable
+            style={[styles.acao, styles.acaoNeutra]}
+            onPress={() => navigation.navigate("CadastrarAcolhido", { acolhidoId: acolhido.id })}
+            accessibilityRole="button"
+          >
+            <Feather name="edit-2" size={16} color={colors.primary} />
+            <Text style={[styles.acaoTexto, { color: colors.primary }]}>Editar dados</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.acao, styles.acaoNeutra]}
+            onPress={() => navigation.navigate("Auditoria", { entidade: "acolhido", entidadeId: acolhido.id, titulo: acolhido.nome })}
+            accessibilityRole="button"
+          >
+            <Feather name="clock" size={16} color={colors.primary} />
+            <Text style={[styles.acaoTexto, { color: colors.primary }]}>Histórico</Text>
+          </Pressable>
+          <Pressable style={[styles.acao, styles.acaoPerigo]} onPress={() => setDesligando(true)} accessibilityRole="button">
+            <Feather name="log-out" size={16} color={colors.danger} />
+            <Text style={[styles.acaoTexto, { color: colors.danger }]}>Desligar</Text>
+          </Pressable>
+        </View>
+      )}
+
       <LinhaRolavel>
         {ABAS.map((a) => (
           <Chip key={a} texto={a} ativo={aba === a} onPress={() => setAba(a)} />
@@ -167,11 +201,36 @@ export function ProntuarioScreen({ route, navigation }: TelaRaizProps<"Prontuari
           <Text style={styles.texto}>{acolhido.escola ?? "Ainda não matriculado(a) ou fora da idade escolar."}</Text>
         </Card>
       )}
+
+      <PainelMotivo
+        visivel={desligando}
+        titulo={`Desligar ${acolhido.nome}`}
+        texto="O acolhido sai da lista e libera a vaga. O prontuário e o histórico continuam guardados, e o desligamento entra nos relatórios e na auditoria."
+        rotuloBotao="Desligar hoje"
+        onConfirmar={async (motivo) => {
+          await desligarAcolhido(acolhido.id, new Date(), motivo);
+          Alert.alert("Desligamento registrado", `${acolhido.nome} foi desligado(a).`);
+          navigation.goBack();
+        }}
+        onFechar={() => setDesligando(false)}
+      />
     </Tela>
   );
 }
 
 const styles = StyleSheet.create({
+  acao: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    height: 44,
+    borderRadius: 12,
+  },
+  acaoNeutra: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  acaoPerigo: { backgroundColor: colors.dangerSoft },
+  acaoTexto: { fontFamily: fonts.semibold, fontSize: 14 },
   linha: { flexDirection: "row", alignItems: "center", gap: 10 },
   linhaEntre: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
   nome: { fontFamily: fonts.extrabold, fontSize: 22, color: colors.text },

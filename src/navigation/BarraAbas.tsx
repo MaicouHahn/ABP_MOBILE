@@ -8,26 +8,41 @@ import type { AbasParamList } from "./tipos";
 
 const ABAS: Record<keyof AbasParamList, { rotulo: string; icone: IconeFeather }> = {
   Inicio: { rotulo: "Início", icone: "home" },
+  Painel: { rotulo: "Painel", icone: "home" },
   Acolhidos: { rotulo: "Acolhidos", icone: "users" },
   Plantao: { rotulo: "Plantão", icone: "clipboard" },
   Estoque: { rotulo: "Estoque", icone: "package" },
   Doacoes: { rotulo: "Doações", icone: "file-text" },
+  Gestao: { rotulo: "Gestão", icone: "grid" },
 };
 
-/** Barra inferior igual à do protótipo: ícone com "pílula" verde na aba ativa. */
-export function BarraAbas({ state, navigation }: BottomTabBarProps) {
+/**
+ * Barra inferior igual à do protótipo: ícone com "pílula" verde na aba ativa.
+ * `escondidas`: abas que existem mas não aparecem na barra (na coordenação, Estoque
+ * e Doações abrem pela Gestão e deixam a aba Gestão marcada).
+ */
+export function BarraAbas({
+  state,
+  navigation,
+  escondidas = {},
+}: BottomTabBarProps & { escondidas?: Partial<Record<keyof AbasParamList, keyof AbasParamList>> }) {
   const insets = useSafeAreaInsets();
+  const rotaAtual = state.routes[state.index].name as keyof AbasParamList;
+  const marcada = escondidas[rotaAtual] ?? rotaAtual;
 
   return (
     <View style={[styles.barra, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-      {state.routes.map((rota, indice) => {
-        const ativa = state.index === indice;
+      {state.routes.map((rota) => {
+        if (escondidas[rota.name as keyof AbasParamList]) return null;
+        const ativa = rota.name === marcada;
         const aba = ABAS[rota.name as keyof AbasParamList];
         const cor = ativa ? colors.primary : colors.muted;
 
         const aoTocar = () => {
           const evento = navigation.emit({ type: "tabPress", target: rota.key, canPreventDefault: true });
-          if (!ativa && !evento.defaultPrevented) navigation.navigate(rota.name);
+          // Compara pela rota de verdade: dentro de Estoque (escondida), tocar em Gestão volta para Gestão.
+          const jaEsta = state.routes[state.index].key === rota.key;
+          if (!jaEsta && !evento.defaultPrevented) navigation.navigate(rota.name);
         };
 
         return (

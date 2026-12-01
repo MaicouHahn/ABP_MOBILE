@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { Tela } from "../components/Tela";
-import { Busca, Card, Chip, Divisor, Etiqueta, Fab, LinhaRolavel, Subtitulo, Titulo, Vazio } from "../components/ui";
+import { Button } from "../components/Button";
+import { TextField } from "../components/TextField";
+import { PainelMotivo } from "../components/PainelMotivo";
+import {
+  Busca, Card, Chip, Divisor, Etiqueta, Fab, GrupoChips, LinhaRolavel, PainelInferior, Rotulo, Subtitulo, Titulo, Vazio,
+} from "../components/ui";
 import { useDados } from "../data/DadosContext";
 import type { ItemEstoque } from "../data/tipos";
 import type { TelaAbaProps } from "../navigation/tipos";
-import { colors, fonts, tons, type Tom } from "../theme";
-import { diaMes, diasAte, mesAno } from "../utils/datas";
+import { colors, fonts, radius, tons, type Tom } from "../theme";
+import { dataBR, diaMes, diasAte, lerDataBR, mascaraData, mesAno } from "../utils/datas";
+
+const CATEGORIAS: ItemEstoque["categoria"][] = ["Alimentos", "Higiene", "Limpeza", "Outros"];
 
 const FILTROS = ["Todos", "Vencendo", "Em falta", "Alimentos", "Higiene", "Limpeza"] as const;
 type Filtro = (typeof FILTROS)[number];
@@ -31,7 +39,46 @@ function situacao(i: ItemEstoque): { texto: string; tom: Tom } {
 const normalizar = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export function EstoqueScreen({ route, navigation }: TelaAbaProps<"Estoque">) {
-  const { estoque } = useDados();
+  const { estoque, usuario, editarItemEstoque, excluirItemEstoque } = useDados();
+  const despensa = usuario?.podeDespensa ?? false;
+  const [aberto, setAberto] = useState<ItemEstoque | null>(null);
+  const [qtd, setQtd] = useState("0");
+  const [minimo, setMinimo] = useState("0");
+  const [validade, setValidade] = useState("");
+  const [categoria, setCategoria] = useState<ItemEstoque["categoria"]>("Outros");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [paraRemover, setParaRemover] = useState<ItemEstoque | null>(null);
+
+  function abrir(i: ItemEstoque) {
+    setAberto(i);
+    setQtd(String(i.quantidade));
+    setMinimo(String(i.minimo));
+    setValidade(i.validade ? dataBR(i.validade) : "");
+    setCategoria(i.categoria);
+    setErro(null);
+  }
+
+  async function salvar() {
+    if (!aberto) return;
+    const data = validade ? lerDataBR(validade) : null;
+    if (validade && !data) return setErro("Validade inválida (DD/MM/AAAA) ou deixe em branco.");
+    setSalvando(true);
+    setErro(null);
+    try {
+      await editarItemEstoque(aberto.id, {
+        quantidade: Number(qtd || 0),
+        minimo: Number(minimo || 0),
+        validade: data,
+        categoria,
+      });
+      setAberto(null);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível salvar.");
+    } finally {
+      setSalvando(false);
+    }
+  }
   const [filtro, setFiltro] = useState<Filtro>(route.params?.filtro ?? "Todos");
   const [busca, setBusca] = useState("");
 
@@ -66,7 +113,7 @@ export function EstoqueScreen({ route, navigation }: TelaAbaProps<"Estoque">) {
   ];
 
   return (
-    <Tela flutuante={<Fab texto="Entrada" onPress={() => navigation.navigate("NovaEntrada")} />}>
+    <Tela flutuante={despensa ? <Fab texto="Entrada" onPress={() => navigation.navigate("NovaEntrada")} /> : undefined}>
       <View>
         <Titulo>Estoque</Titulo>
         <Subtitulo>Despensa da casa</Subtitulo>
@@ -112,7 +159,13 @@ export function EstoqueScreen({ route, navigation }: TelaAbaProps<"Estoque">) {
           return (
             <View key={i.id}>
               {indice > 0 && <Divisor />}
-              <View style={styles.item}>
+              <Pressable
+                style={({ pressed }) => [styles.item, pressed && despensa && { opacity: 0.6 }]}
+                onPress={despensa ? () => abrir(i) : undefined}
+                disabled={!despensa}
+                accessibilityRole={despensa ? "button" : undefined}
+                accessibilityHint={despensa ? "Ajustar quantidade, validade ou remover" : undefined}
+              >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.nome}>{i.nome}</Text>
                   <Text style={styles.sub}>
@@ -120,11 +173,85 @@ export function EstoqueScreen({ route, navigation }: TelaAbaProps<"Estoque">) {
                   </Text>
                 </View>
                 <Etiqueta texto={s.texto} tom={s.tom} />
-              </View>
+              </Pressable>
             </View>
           );
         })}
       </Card>
+
+      {/* Ajustar item */}
+      <PainelInferior visivel={aberto !== null} onFechar={() => setAberto(null)}>
+        {aberto && (
+          <>
+            <Text style={styles.sheetTitulo}>{aberto.nome}</Text>
+            <Rotulo>Quantidade ({aberto.unidade})</Rotulo>
+            <View style={styles.contador}>
+              <Pressable
+                onPress={() => setQtd(String(Math.max(0, Number(qtd || 0) - 1)))}
+                style={[styles.botaoContador, { backgroundColor: colors.primarySoft }]}
+                accessibilityLabel="Diminuir"
+              >
+                <Feather name="minus" size={22} color={colors.primary} />
+              </Pressable>
+              <TextInput
+                value={qtd}
+                onChangeText={(t) => setQtd(t.replace(/\D/g, "").slice(0, 6))}
+                keyboardType="number-pad"
+                style={styles.qtd}
+                accessibilityLabel="Quantidade"
+              />
+              <Pressable
+                onPress={() => setQtd(String(Number(qtd || 0) + 1))}
+                style={[styles.botaoContador, { backgroundColor: colors.primary }]}
+                accessibilityLabel="Aumentar"
+              >
+                <Feather name="plus" size={22} color="#FFFFFF" />
+              </Pressable>
+            </View>
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              <View style={{ flex: 1 }}>
+                <TextField label="Mínimo" value={minimo} onChangeText={(t) => setMinimo(t.replace(/\D/g, ""))} keyboardType="number-pad" />
+              </View>
+              <View style={{ flex: 1.4 }}>
+                <TextField
+                  label="Validade"
+                  icon="calendar"
+                  value={validade}
+                  onChangeText={(t) => setValidade(mascaraData(t))}
+                  placeholder="sem validade"
+                  keyboardType="number-pad"
+                />
+              </View>
+            </View>
+            <GrupoChips>
+              {CATEGORIAS.map((c) => (
+                <Chip key={c} texto={c} ativo={categoria === c} onPress={() => setCategoria(c)} />
+              ))}
+            </GrupoChips>
+            {erro && <Text style={styles.erro}>{erro}</Text>}
+            <Button title="Salvar ajuste" icone="check" onPress={() => void salvar()} loading={salvando} />
+            <Button
+              title="Remover do estoque"
+              icone="trash-2"
+              variante="perigo"
+              onPress={() => {
+                setParaRemover(aberto);
+                setAberto(null);
+              }}
+            />
+          </>
+        )}
+      </PainelInferior>
+
+      <PainelMotivo
+        visivel={paraRemover !== null}
+        titulo={`Remover ${paraRemover?.nome ?? ""}`}
+        texto="O item sai da lista do estoque. Fica registrado na auditoria quem removeu."
+        rotuloBotao="Remover"
+        obrigatorio={false}
+        onConfirmar={(motivo) => excluirItemEstoque(paraRemover!.id, motivo || undefined)}
+        onFechar={() => setParaRemover(null)}
+      />
     </Tela>
   );
 }
@@ -137,4 +264,18 @@ const styles = StyleSheet.create({
   item: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
   nome: { fontFamily: fonts.extrabold, fontSize: 15, color: colors.text },
   sub: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
+  sheetTitulo: { fontFamily: fonts.bold, fontSize: 20, color: colors.text },
+  contador: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    padding: 8,
+  },
+  botaoContador: { width: 52, height: 52, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  qtd: { flex: 1, textAlign: "center", fontFamily: fonts.bold, fontSize: 28, color: colors.text },
+  erro: { fontFamily: fonts.semibold, fontSize: 13, color: colors.danger },
 });

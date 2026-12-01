@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Alert,
   Image,
   KeyboardAvoidingView,
   Platform,
@@ -20,9 +19,9 @@ import { useDados } from "../data/DadosContext";
 import type { TelaRaizProps } from "../navigation/tipos";
 
 /**
- * Tela de login do Acolher.
- * Usuário e senha são conferidos pela API no banco de dados. Só entra quem foi
- * cadastrado pela coordenação (npm run criar-usuario, na pasta backend).
+ * Tela de login do Acolher (01 · Login no Figma).
+ * A mesma tela para todos os perfis: depois de entrar, o app abre a área certa
+ * (coordenação, educadora, supervisora...) conforme o perfil cadastrado.
  */
 export function LoginScreen({ navigation }: TelaRaizProps<"Login">) {
   const { entrar } = useDados();
@@ -50,7 +49,7 @@ export function LoginScreen({ navigation }: TelaRaizProps<"Login">) {
   }
 
   function esqueciSenha() {
-    Alert.alert("Esqueci minha senha", "Peça à coordenação para redefinir seu acesso.");
+    navigation.navigate("EsqueciSenha", { usuario: usuario.trim().toLowerCase() || undefined });
   }
 
   return (
@@ -62,7 +61,12 @@ export function LoginScreen({ navigation }: TelaRaizProps<"Login">) {
       >
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.marca}>
-            <Image source={require("../../assets/icon.png")} style={styles.logo} />
+            <Image
+              source={require("../../assets/logo-login.png")}
+              style={styles.logo}
+              resizeMode="contain"
+              accessibilityIgnoresInvertColors
+            />
             <Text style={styles.nomeApp}>Acolher</Text>
             <Text style={styles.instituicao}>Nossa Casa · Criciúma/SC</Text>
           </View>
@@ -112,10 +116,6 @@ export function LoginScreen({ navigation }: TelaRaizProps<"Login">) {
               </Text>
             )}
 
-            <Pressable hitSlop={8} onPress={() => navigation.navigate("Cadastro")}>
-              <Text style={[styles.link, { textAlign: "center" }]}>Criar conta</Text>
-            </Pressable>
-
             <View style={styles.rodape}>
               <Feather name="lock" size={13} color={colors.muted} />
               <Text style={styles.rodapeTexto}>
@@ -132,10 +132,10 @@ export function LoginScreen({ navigation }: TelaRaizProps<"Login">) {
 const styles = StyleSheet.create({
   tela: { flex: 1, backgroundColor: colors.primary },
   scroll: { flexGrow: 1, justifyContent: "space-between" },
-  marca: { alignItems: "center", gap: 10, paddingTop: 56, paddingBottom: 40 },
-  logo: { width: 96, height: 96, borderRadius: 24 },
-  nomeApp: { fontFamily: fonts.extrabold, fontSize: 34, color: "#FFFFFF" },
-  instituicao: { fontFamily: fonts.semibold, fontSize: 15, color: colors.onPrimaryMuted },
+  marca: { alignItems: "center", gap: 14, paddingTop: 72, paddingBottom: 64 },
+  logo: { width: 116, height: 107, marginBottom: 6 },
+  nomeApp: { fontFamily: fonts.bold, fontSize: 40, color: "#FFFFFF" },
+  instituicao: { fontFamily: fonts.medium, fontSize: 18, color: colors.onPrimaryMuted },
   formulario: {
     backgroundColor: colors.surface,
     borderTopLeftRadius: radius.xl,
@@ -144,8 +144,8 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 18,
   },
-  titulo: { fontFamily: fonts.extrabold, fontSize: 26, color: colors.text },
-  subtitulo: { fontFamily: fonts.regular, fontSize: 14, color: colors.muted },
+  titulo: { fontFamily: fonts.bold, fontSize: 30, color: colors.text },
+  subtitulo: { fontFamily: fonts.regular, fontSize: 16, color: colors.muted },
   erro: {
     flexDirection: "row",
     alignItems: "center",
@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   erroTexto: { fontFamily: fonts.bold, fontSize: 13, color: colors.danger, flex: 1 },
-  link: { fontFamily: fonts.bold, fontSize: 14, color: colors.primary },
+  link: { fontFamily: fonts.semibold, fontSize: 16, color: colors.primary },
   rodape: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   rodapeTexto: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
   aguarde: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted, textAlign: "center" },

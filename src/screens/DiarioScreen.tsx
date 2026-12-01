@@ -2,9 +2,14 @@ import { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { Tela } from "../components/Tela";
-import { Busca, CaixaIcone, Card, Chip, Fab, LinhaRolavel, Subtitulo, Titulo, Vazio } from "../components/ui";
+import { Button } from "../components/Button";
+import { TextField } from "../components/TextField";
+import { PainelMotivo } from "../components/PainelMotivo";
+import {
+  Busca, CaixaIcone, Card, Chip, Fab, LinhaRolavel, PainelInferior, Subtitulo, Titulo, Vazio,
+} from "../components/ui";
 import { useDados } from "../data/DadosContext";
-import type { TipoRegistro } from "../data/tipos";
+import { PRAZO_EDICAO_HORAS, type Registro, type TipoRegistro } from "../data/tipos";
 import { TIPOS_REGISTRO } from "../data/tiposRegistro";
 import type { TelaAbaProps } from "../navigation/tipos";
 import { colors, fonts } from "../theme";
@@ -23,7 +28,34 @@ const FILTROS: { rotulo: string; tipo?: TipoRegistro }[] = [
 const normalizar = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 export function DiarioScreen({ navigation }: TelaAbaProps<"Plantao">) {
-  const { registros, buscarAcolhido } = useDados();
+  const { registros, buscarAcolhido, podeEditarRegistro, editarRegistro, excluirRegistro, usuario } = useDados();
+  const [aberto, setAberto] = useState<Registro | null>(null);
+  const [observacao, setObservacao] = useState("");
+  const [quantidade, setQuantidade] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [paraExcluir, setParaExcluir] = useState<Registro | null>(null);
+
+  function abrir(r: Registro) {
+    setAberto(r);
+    setObservacao(r.observacao ?? "");
+    setQuantidade(r.quantidade ?? "");
+    setErro(null);
+  }
+
+  async function salvar() {
+    if (!aberto) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      await editarRegistro(aberto.id, { observacao, quantidade });
+      setAberto(null);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível salvar.");
+    } finally {
+      setSalvando(false);
+    }
+  }
   const [dia, setDia] = useState(new Date());
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState(0);
@@ -86,8 +118,9 @@ export function DiarioScreen({ navigation }: TelaAbaProps<"Plantao">) {
           const t = TIPOS_REGISTRO[r.tipo];
           const acolhido = buscarAcolhido(r.acolhidoId);
           const titulo = [t.rotulo + (r.quantidade ? ` ${r.quantidade}` : ""), acolhido?.nome].filter(Boolean).join(" · ");
+          const editavel = podeEditarRegistro(r);
           return (
-            <Card key={r.id} style={styles.item}>
+            <Card key={r.id} style={styles.item} onPress={editavel ? () => abrir(r) : undefined}>
               <CaixaIcone mci={t.icone} tom={t.tom} tamanho={36} />
               <View style={{ flex: 1, gap: 2 }}>
                 <View style={styles.linhaEntre}>
@@ -97,12 +130,56 @@ export function DiarioScreen({ navigation }: TelaAbaProps<"Plantao">) {
                   <Text style={styles.itemHora}>{hora(r.quando)}</Text>
                 </View>
                 {r.observacao && <Text style={styles.itemTexto}>{r.observacao}</Text>}
-                <Text style={styles.itemAutora}>por {r.autora}</Text>
+                <Text style={styles.itemAutora}>
+                  por {r.autora}
+                  {r.editadoEm ? ` · editado${r.editadoPor && r.editadoPor !== r.autora ? ` por ${r.editadoPor}` : ""}` : ""}
+                </Text>
               </View>
+              {editavel && <Feather name="edit-2" size={15} color={colors.muted} style={{ marginTop: 2 }} />}
             </Card>
           );
         })}
       </View>
+
+      {/* Editar registro */}
+      <PainelInferior visivel={aberto !== null} onFechar={() => setAberto(null)}>
+        {aberto && (
+          <>
+            <Text style={styles.sheetTitulo}>Editar registro</Text>
+            <Text style={styles.itemTexto}>
+              {TIPOS_REGISTRO[aberto.tipo].rotulo}
+              {buscarAcolhido(aberto.acolhidoId) ? ` · ${buscarAcolhido(aberto.acolhidoId)!.nome}` : ""} · {hora(aberto.quando)} · por {aberto.autora}
+            </Text>
+            {(aberto.quantidade || aberto.tipo === "mamadeira" || aberto.tipo === "medicacao") && (
+              <TextField label="Quantidade" value={quantidade} onChangeText={setQuantidade} placeholder="Ex.: 180 ml" />
+            )}
+            <TextField label="Observação" value={observacao} onChangeText={setObservacao} placeholder="O que aconteceu" multiline />
+            {usuario?.perfil !== "coordenacao" && (
+              <Text style={styles.itemAutora}>Você pode alterar os seus registros por até {PRAZO_EDICAO_HORAS} horas.</Text>
+            )}
+            {erro && <Text style={styles.erro}>{erro}</Text>}
+            <Button title="Salvar alterações" icone="check" onPress={() => void salvar()} loading={salvando} />
+            <Button
+              title="Excluir registro"
+              icone="trash-2"
+              variante="perigo"
+              onPress={() => {
+                setParaExcluir(aberto);
+                setAberto(null);
+              }}
+            />
+          </>
+        )}
+      </PainelInferior>
+
+      <PainelMotivo
+        visivel={paraExcluir !== null}
+        titulo="Excluir registro"
+        texto="O registro sai do diário. Quem excluiu e o motivo ficam guardados na auditoria."
+        rotuloBotao="Excluir"
+        onConfirmar={(motivo) => excluirRegistro(paraExcluir!.id, motivo)}
+        onFechar={() => setParaExcluir(null)}
+      />
     </Tela>
   );
 }
@@ -127,4 +204,6 @@ const styles = StyleSheet.create({
   itemHora: { fontFamily: fonts.bold, fontSize: 13, color: colors.muted },
   itemTexto: { fontFamily: fonts.regular, fontSize: 13, color: colors.text },
   itemAutora: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
+  sheetTitulo: { fontFamily: fonts.bold, fontSize: 20, color: colors.text },
+  erro: { fontFamily: fonts.semibold, fontSize: 13, color: colors.danger },
 });
